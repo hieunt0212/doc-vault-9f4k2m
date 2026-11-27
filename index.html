@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <title>Hồ sơ Lưu trữ Bảo mật</title>
+  <style id="gate-style">
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+      background: linear-gradient(135deg, #0f2540 0%, #1e3a5f 100%); color: #1e293b; padding: 16px;
+    }
+    .gate {
+      background: #fff; width: 100%; max-width: 400px; border-radius: 16px; padding: 28px 24px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.35); text-align: center;
+    }
+    .gate-icon { font-size: 2.4rem; margin-bottom: 8px; }
+    .gate h1 { margin: 0 0 8px; font-size: 1.25rem; color: #0f2540; }
+    .gate p { margin: 0 0 18px; font-size: 0.9rem; color: #64748b; }
+    .gate input[type=password], .gate input[type=text] {
+      width: 100%; padding: 12px 14px; font-size: 1rem; border: 1.5px solid #cbd5e1;
+      border-radius: 10px; outline: none; margin-bottom: 12px; text-align: center; letter-spacing: 0.05em;
+    }
+    .gate input:focus { border-color: #1d4ed8; }
+    .remember { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 0.86rem; color: #475569; margin-bottom: 16px; cursor: pointer; }
+    .gate button {
+      width: 100%; padding: 12px; border: none; border-radius: 10px; background: #1e3a5f;
+      color: #fff; font-size: 0.98rem; font-weight: 700; cursor: pointer;
+    }
+    .gate button:hover { background: #2b548a; }
+    .gate button:disabled { opacity: 0.6; cursor: wait; }
+    .err { color: #b91c1c; font-size: 0.86rem; font-weight: 600; margin-top: 12px; min-height: 20px; }
+  </style>
+</head>
+<body>
+  <div class="gate" id="gateBox">
+    <div class="gate-icon">🔒</div>
+    <h1>Hồ sơ Lưu trữ Bảo mật</h1>
+    <p>Toàn bộ nội dung và 68 trang tài liệu được mã hóa AES-256-GCM. Vui lòng nhập mã truy cập để mở trực tiếp trên trình duyệt.</p>
+    <form id="unlockForm">
+      <input type="password" id="passInput" placeholder="Nhập mã truy cập..." autocomplete="current-password" required />
+      <label class="remember"><input type="checkbox" id="rememberChk" checked /> Ghi nhớ trên thiết bị này</label>
+      <button type="submit" id="unlockBtn">🔓 Mở khóa Hồ sơ</button>
+      <div class="err" id="errMsg"></div>
+    </form>
+  </div>
+  <script>
+    const SALT_B64 = 'Oev4TOUBGG1Jw5xLpACJbQ==';
+    const ITERATIONS = 100000;
+    const STORAGE_PASS_KEY = 'dv_9f4k2m_key';
+    let cryptoKey = null;
+    const blobCache = new Map();
+
+    function b64ToBytes(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    async function deriveKey(passphrase) {
+      const enc = new TextEncoder();
+      const baseKey = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+      return crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt: b64ToBytes(SALT_B64), iterations: ITERATIONS, hash: 'SHA-256' },
+        baseKey,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['decrypt']
+      );
+    }
+
+    async function decryptArrayBuffer(key, buf) {
+      const bytes = new Uint8Array(buf);
+      const iv = bytes.slice(0, 12);
+      const ct = bytes.slice(12);
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+    }
+
+    async function unlockWith(pass, saveIt) {
+      const btn = document.getElementById('unlockBtn');
+      const err = document.getElementById('errMsg');
+      btn.disabled = true;
+      btn.textContent = '⏳ Đang giải mã...';
+      err.textContent = '';
+      try {
+        const key = await deriveKey(pass.trim());
+        const res = await fetch('app.enc', { cache: 'no-cache' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const encBuf = await res.arrayBuffer();
+        const plainBuf = await decryptArrayBuffer(key, encBuf);
+        const payload = JSON.parse(new TextDecoder().decode(plainBuf));
+        cryptoKey = key;
+
+        if (saveIt) {
+          try { localStorage.setItem(STORAGE_PASS_KEY, pass.trim()); } catch(e) {}
+        }
+
+        window.loadDocImage = async function(idx) {
+          if (blobCache.has(idx)) return blobCache.get(idx);
+          const p = String(idx).padStart(2, '0');
+          const r = await fetch('imgs/p' + p + '.enc');
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const ab = await r.arrayBuffer();
+          const dec = await decryptArrayBuffer(cryptoKey, ab);
+          const url = URL.createObjectURL(new Blob([dec], { type: 'image/jpeg' }));
+          blobCache.set(idx, url);
+          return url;
+        };
+
+        document.title = payload.title || 'Hồ sơ';
+        const gateStyle = document.getElementById('gate-style');
+        if (gateStyle) gateStyle.remove();
+        const appStyle = document.createElement('style');
+        appStyle.textContent = payload.styles;
+        document.head.appendChild(appStyle);
+
+        document.body.innerHTML = payload.bodyHtml;
+        const s = document.createElement('script');
+        s.textContent = payload.scriptCode;
+        document.body.appendChild(s);
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = '🔓 Mở khóa Hồ sơ';
+        err.textContent = '❌ Sai mã truy cập hoặc lỗi tải dữ liệu. Vui lòng thử lại.';
+        try { localStorage.removeItem(STORAGE_PASS_KEY); } catch(_) {}
+      }
+    }
+
+    document.getElementById('unlockForm').addEventListener('submit', function(e) {
+      e.preventDefault();
+      const pass = document.getElementById('passInput').value;
+      const rem = document.getElementById('rememberChk').checked;
+      unlockWith(pass, rem);
+    });
+
+    try {
+      const saved = localStorage.getItem(STORAGE_PASS_KEY);
+      if (saved) unlockWith(saved, true);
+    } catch(e) {}
+  </script>
+</body>
+</html>
