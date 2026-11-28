@@ -87,7 +87,7 @@
       err.textContent = '';
       try {
         const key = await deriveKey(pass.trim());
-        const res = await fetch('app.enc', { cache: 'no-cache' });
+        const res = await fetch('app.enc?v=' + Date.now(), { cache: 'no-store' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const encBuf = await res.arrayBuffer();
         const plainBuf = await decryptArrayBuffer(key, encBuf);
@@ -107,6 +107,17 @@
           const dec = await decryptArrayBuffer(cryptoKey, ab);
           const url = URL.createObjectURL(new Blob([dec], { type: 'image/jpeg' }));
           blobCache.set(idx, url);
+          return url;
+        };
+
+        window.loadEncryptedPdf = async function() {
+          if (blobCache.has('pdf')) return blobCache.get('pdf');
+          const r = await fetch('bo_ho_so_in.enc?v=' + Date.now(), { cache: 'no-store' });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const ab = await r.arrayBuffer();
+          const dec = await decryptArrayBuffer(cryptoKey, ab);
+          const url = URL.createObjectURL(new Blob([dec], { type: 'application/pdf' }));
+          blobCache.set('pdf', url);
           return url;
         };
 
